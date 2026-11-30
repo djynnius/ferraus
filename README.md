@@ -1,18 +1,18 @@
 # ferraus adoption
 
-Updated 2026-11-29 by `tools/metrics/collect.py` (13 snapshot(s) since 2026-11-17).
+Updated 2026-11-30 by `tools/metrics/collect.py` (14 snapshot(s) since 2026-11-17).
 Release counts include the release pipeline's own downloads (about one per file per release).
 
 | Metric | Now | 7 days | Since start |
 |---|---|---|---|
-| GitHub stars | 6 | 0 | +1 |
-| Release installs (archives, MSI, deb, rpm) | 284 | +34 | +37 |
-|   macOS / Linux / Windows | 38 / 132 / 114 |  |  |
+| GitHub stars | 7 | +1 | +2 |
+| Release installs (archives, MSI, deb, rpm) | 285 | +31 | +38 |
+|   macOS / Linux / Windows | 39 / 132 / 114 |  |  |
 | Installer scripts run (sh / ps1) | 41 / 49 |  |  |
-| Update checks (dist-manifest.json) | 69 | +1 | +3 |
+| Update checks (dist-manifest.json) | 69 | 0 | +3 |
 | crates.io downloads | 71 | 0 | +3 |
-| Container pulls (ghcr.io) | 1 | -730 | -506 |
-| skills.sh installs | 17 | +2 | +9 |
+| Container pulls (ghcr.io) | 1 | -787 | -506 |
+| skills.sh installs | 17 | +1 | +9 |
 | Repo views, 14 days (unique) | 43 (21) |  |  |
 | MCP Registry latest | 0.1.6 |  |  |
 | Glama grade | B |  |  |
