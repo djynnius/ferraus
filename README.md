@@ -1,19 +1,19 @@
 # ferraus adoption
 
-Updated 2026-12-06 by `tools/metrics/collect.py` (19 snapshot(s) since 2026-11-17).
+Updated 2026-12-07 by `tools/metrics/collect.py` (20 snapshot(s) since 2026-11-17).
 Release counts include the release pipeline's own downloads (about one per file per release).
 
 | Metric | Now | 7 days | Since start |
 |---|---|---|---|
-| GitHub stars | 7 | +1 | +2 |
-| Release installs (archives, MSI, deb, rpm) | 294 | +10 | +47 |
-|   macOS / Linux / Windows | 40 / 132 / 122 |  |  |
+| GitHub stars | 7 | 0 | +2 |
+| Release installs (archives, MSI, deb, rpm) | 299 | +14 | +52 |
+|   macOS / Linux / Windows | 43 / 134 / 122 |  |  |
 | Installer scripts run (sh / ps1) | 41 / 51 |  |  |
 | Update checks (dist-manifest.json) | 69 | 0 | +3 |
 | crates.io downloads | 71 | 0 | +3 |
 | Container pulls (ghcr.io) | 1 | 0 | -506 |
 | skills.sh installs | 17 | 0 | +9 |
-| Repo views, 14 days (unique) | 30 (14) |  |  |
+| Repo views, 14 days (unique) | 25 (13) |  |  |
 | MCP Registry latest | 0.1.6 |  |  |
 | Glama grade | B |  |  |
 
@@ -21,7 +21,6 @@ Release counts include the release pipeline's own downloads (about one per file 
 
 | Day | Views | Unique |
 |---|---|---|
-| 2026-11-06 | 19 | 2 |
 | 2026-11-07 | 4 | 1 |
 | 2026-11-08 | 6 | 2 |
 | 2026-11-09 | 2 | 2 |
@@ -51,12 +50,14 @@ Release counts include the release pipeline's own downloads (about one per file 
 | 2026-12-03 | 0 | 0 |
 | 2026-12-04 | 5 | 5 |
 | 2026-12-05 | 0 | 0 |
+| 2026-12-06 | 1 | 1 |
 
 ## Where visitors came from (14 days)
 
 | Referrer | Views | Unique |
 |---|---|---|
 | Google | 3 | 3 |
+| chatgpt.com | 1 | 1 |
 
 ## Listings
 
