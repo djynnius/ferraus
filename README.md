@@ -1,14 +1,14 @@
 # ferraus adoption
 
-Updated 2026-12-07 by `tools/metrics/collect.py` (20 snapshot(s) since 2026-11-17).
+Updated 2026-12-08 by `tools/metrics/collect.py` (21 snapshot(s) since 2026-11-17).
 Release counts include the release pipeline's own downloads (about one per file per release).
 
 | Metric | Now | 7 days | Since start |
 |---|---|---|---|
 | GitHub stars | 7 | 0 | +2 |
-| Release installs (archives, MSI, deb, rpm) | 299 | +14 | +52 |
-|   macOS / Linux / Windows | 43 / 134 / 122 |  |  |
-| Installer scripts run (sh / ps1) | 41 / 51 |  |  |
+| Release installs (archives, MSI, deb, rpm) | 315 | +30 | +68 |
+|   macOS / Linux / Windows | 46 / 135 / 134 |  |  |
+| Installer scripts run (sh / ps1) | 43 / 51 |  |  |
 | Update checks (dist-manifest.json) | 69 | 0 | +3 |
 | crates.io downloads | 71 | 0 | +3 |
 | Container pulls (ghcr.io) | 1 | 0 | -506 |
@@ -21,7 +21,6 @@ Release counts include the release pipeline's own downloads (about one per file 
 
 | Day | Views | Unique |
 |---|---|---|
-| 2026-11-07 | 4 | 1 |
 | 2026-11-08 | 6 | 2 |
 | 2026-11-09 | 2 | 2 |
 | 2026-11-10 | 1 | 1 |
@@ -51,6 +50,7 @@ Release counts include the release pipeline's own downloads (about one per file 
 | 2026-12-04 | 5 | 5 |
 | 2026-12-05 | 0 | 0 |
 | 2026-12-06 | 1 | 1 |
+| 2026-12-07 | 0 | 0 |
 
 ## Where visitors came from (14 days)
 
