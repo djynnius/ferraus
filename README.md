@@ -1,13 +1,13 @@
 # ferraus adoption
 
-Updated 2026-12-09 by `tools/metrics/collect.py` (22 snapshot(s) since 2026-11-17).
+Updated 2026-12-10 by `tools/metrics/collect.py` (23 snapshot(s) since 2026-11-17).
 Release counts include the release pipeline's own downloads (about one per file per release).
 
 | Metric | Now | 7 days | Since start |
 |---|---|---|---|
 | GitHub stars | 7 | 0 | +2 |
-| Release installs (archives, MSI, deb, rpm) | 319 | +33 | +72 |
-|   macOS / Linux / Windows | 47 / 136 / 136 |  |  |
+| Release installs (archives, MSI, deb, rpm) | 322 | +36 | +75 |
+|   macOS / Linux / Windows | 48 / 136 / 138 |  |  |
 | Installer scripts run (sh / ps1) | 43 / 51 |  |  |
 | Update checks (dist-manifest.json) | 69 | 0 | +3 |
 | crates.io downloads | 71 | 0 | +3 |
