@@ -6,6 +6,15 @@ change to any `--json` schema or exit code is a major version.
 
 ## [Unreleased]
 
+### Added
+- A privacy policy (`docs/guides/privacy.md`, on the docs site at `/privacy.html`): what ferraus
+  stores and where, how to delete it, the only network requests it makes, and what the MCP
+  server can reach. Winget's repository policy requires one.
+
+### Fixed
+- The adoption metrics read ghcr.io container downloads as 1 after GitHub started abbreviating
+  the count ("1.48K"); they now read the exact count.
+
 ## [0.1.6] — 2026-11-16
 
 ### Fixed

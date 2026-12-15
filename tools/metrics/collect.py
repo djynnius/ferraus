@@ -161,8 +161,15 @@ def number_after(text, label):
     if not text:
         return None
     plain = re.sub(r"<[^>]+>", " ", text)
-    m = re.search(re.escape(label) + r"\s+([\d,]+)", plain)
-    return int(m.group(1).replace(",", "")) if m else None
+    # GitHub abbreviates large counts ("1.48K") and keeps the exact one in a title attribute.
+    m = re.search(re.escape(label) + r'\s*</span>\s*<h3[^>]*title="([\d,]+)"', text)
+    if m:
+        return int(m.group(1).replace(",", ""))
+    m = re.search(re.escape(label) + r"\s+([\d,.]+)([KM]?)\b", plain)
+    if not m:
+        return None
+    n = float(m.group(1).replace(",", ""))
+    return int(round(n * {"": 1, "K": 1_000, "M": 1_000_000}[m.group(2)]))
 
 
 def ghcr():
