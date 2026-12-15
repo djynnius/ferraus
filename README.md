@@ -49,6 +49,8 @@ claude mcp add ferraus -- ferraus mcp serve --allow ~/music
 `ferraus describe --agent` prints the whole command surface in under 4,000 tokens. See
 [AGENTS.md](AGENTS.md).
 
+[![djynnius/ferraus MCP server](https://glama.ai/mcp/servers/djynnius/ferraus/badges/score.svg)](https://glama.ai/mcp/servers/djynnius/ferraus)
+
 ### Install the skills
 
 The `ferraus` skill teaches an agent when and how to use ferraus (the `--json` contract, dry
@@ -149,6 +151,8 @@ Run `ferraus doctor` after installing.
 ## Documentation
 
 * `ferraus docs <command>` — the full reference page for any command, offline.
+* [Privacy](https://djynnius.github.io/ferraus/privacy.html): audio never leaves your machine,
+  no telemetry, network only for downloads you ask for.
 * The docs site: <https://djynnius.github.io/ferraus> (and `llms.txt` for models).
 * [Product requirements](PRD%20Cross-Platform%20Music%20Editing%20CLI%20(working%20name%20timbre).md),
   [architecture decisions](docs/decisions/), [contributor guide](docs/dev/AUTHORING.md).
