@@ -6,14 +6,14 @@ Release counts include the release pipeline's own downloads (about one per file 
 | Metric | Now | 7 days | Since start |
 |---|---|---|---|
 | GitHub stars | 8 | +1 | +3 |
-| Release installs (archives, MSI, deb, rpm) | 407 | +88 | +160 |
-|   macOS / Linux / Windows | 66 / 156 / 185 |  |  |
+| Release installs (archives, MSI, deb, rpm) | 410 | +91 | +163 |
+|   macOS / Linux / Windows | 66 / 158 / 186 |  |  |
 | Installer scripts run (sh / ps1) | 43 / 51 |  |  |
 | Update checks (dist-manifest.json) | 74 | +5 | +8 |
 | crates.io downloads | 71 | 0 | +3 |
-| Container pulls (ghcr.io) | 1526 | +1525 | +1019 |
+| Container pulls (ghcr.io) | 1530 | +1529 | +1023 |
 | skills.sh installs | 18 | +1 | +10 |
-| Repo views, 14 days (unique) | 16 (14) |  |  |
+| Repo views, 14 days (unique) | 19 (17) |  |  |
 | MCP Registry latest | 0.1.6 |  |  |
 | Glama grade | B |  |  |
 
@@ -21,8 +21,6 @@ Release counts include the release pipeline's own downloads (about one per file 
 
 | Day | Views | Unique |
 |---|---|---|
-| 2026-11-14 | 2 | 2 |
-| 2026-11-15 | 0 | 0 |
 | 2026-11-16 | 8 | 5 |
 | 2026-11-17 | 11 | 4 |
 | 2026-11-18 | 1 | 1 |
@@ -51,13 +49,15 @@ Release counts include the release pipeline's own downloads (about one per file 
 | 2026-12-11 | 0 | 0 |
 | 2026-12-12 | 0 | 0 |
 | 2026-12-13 | 1 | 1 |
+| 2026-12-14 | 1 | 1 |
+| 2026-12-15 | 2 | 2 |
 
 ## Where visitors came from (14 days)
 
 | Referrer | Views | Unique |
 |---|---|---|
+| Google | 2 | 2 |
 | chatgpt.com | 2 | 2 |
-| Google | 1 | 1 |
 
 ## Listings
 
