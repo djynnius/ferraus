@@ -1,0 +1,66 @@
+name: Tell me how it went
+description: You tried ferraus. What worked, what didn't, what you wanted it to do. A few sentences is plenty.
+title: "How it went: "
+labels: ["feedback"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for trying ferraus. Notes like these decide what gets fixed and built next, and
+        "it just worked" is useful too. Only the first question is required. This issue is public:
+        don't attach audio you don't have the right to share.
+  - type: textarea
+    id: tried
+    attributes:
+      label: What did you try?
+      description: The job, not just the command.
+      placeholder: |
+        Split a song into stems to practice the bass line.
+        Had Claude mix 12 stems over MCP with the ferraus-mix skill.
+        Cleaned up and mastered a podcast episode.
+    validations:
+      required: true
+  - type: dropdown
+    id: how
+    attributes:
+      label: How did you run it?
+      multiple: true
+      options:
+        - Command line, by hand
+        - Shell scripts or pipeline files
+        - MCP server, driven by an AI agent
+        - Companion skills (ferraus-mix, ferraus-master, ...)
+        - Docker image
+  - type: input
+    id: agent
+    attributes:
+      label: Which agent or app, if any?
+      placeholder: Claude Code, Claude Desktop, Cursor, Codex, a local model, my own script
+  - type: textarea
+    id: worked
+    attributes:
+      label: What worked?
+  - type: textarea
+    id: didnt
+    attributes:
+      label: What didn't work, or surprised you?
+      description: Wrong results, confusing output, missing commands, slow runs, install trouble.
+  - type: dropdown
+    id: again
+    attributes:
+      label: Would you use it again?
+      options:
+        - Yes, I already do
+        - Yes, for some jobs
+        - Maybe, if something changed
+        - "No"
+  - type: textarea
+    id: wish
+    attributes:
+      label: What would make it more useful to you?
+  - type: input
+    id: version
+    attributes:
+      label: Version and platform
+      description: Output of `ferraus --version`, and your OS.
+      placeholder: ferraus 0.1.6 on macOS 15 (Apple silicon)

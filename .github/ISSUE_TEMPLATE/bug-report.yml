@@ -1,0 +1,71 @@
+name: Bug report
+description: A command failed, crashed, or produced a wrong result.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Exit code 70 (`internal_error`) is always a bug in ferraus. For other failures, run the
+        `hint` in the error first: it is often the fix (a model to download, a flag to add).
+        The [troubleshooting guide](https://djynnius.github.io/ferraus/troubleshooting.html)
+        covers install, models, GPU, FFmpeg, and plugins.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Command
+      description: The exact command, with `--json` if you can.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Error or output
+      description: The `error` object (`code`, `message`, `hint`, `exit_code`), or the part of the result that is wrong.
+      render: json
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+  - type: textarea
+    id: doctor
+    attributes:
+      label: ferraus doctor --json
+      description: |
+        Version, platform, FFmpeg, models, and devices. The paths in it may contain your user
+        name; replace them if you'd rather.
+      render: json
+  - type: textarea
+    id: sidecar
+    attributes:
+      label: Sidecar (for a wrong result)
+      description: |
+        The output's `<output>.ferraus.json`: the command, every resolved parameter, model hashes,
+        ferraus version, OS and CPU, and the file paths.
+      render: json
+  - type: dropdown
+    id: install
+    attributes:
+      label: How did you install ferraus?
+      options:
+        - Install script (sh or PowerShell)
+        - Homebrew
+        - apt
+        - dnf
+        - scoop
+        - MSI
+        - Docker image
+        - cargo install
+        - Other
+  - type: markdown
+    attributes:
+      value: |
+        Audio: attach a short clip only if you have the right to share it publicly. A sound
+        ferraus can make itself (`ferraus generate tone`, `generate noise`) that shows the
+        problem is even better.

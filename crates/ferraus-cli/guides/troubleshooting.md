@@ -141,9 +141,19 @@ overlapping tiles); blank areas are skipped. `--device cuda` uses a GPU when one
 | Score from MIDI | Reliable; from audio, as good as the transcription |
 | Sheet music reading (`score read`) | Clean printed scores: all 975 notes of the engraved test set read right (PNG and PDF); scans are best-effort; one voice per staff; lyrics, tuplets, ties, slurs, dynamics, and repeats are not read; check `--review` before trusting a page |
 
-## Reporting a bug
+## Reporting a bug, or telling me how it went
 
-Attach the output's sidecar (`<output>.ferraus.json`) and the output of `ferraus doctor`: the sidecar records the exact command,
-resolved parameters, model hashes, ferraus version, and host. `ferraus verify <sidecar>`
-checks that the files still match. Open an issue at
-https://github.com/djynnius/ferraus/issues.
+* **A bug** (a crash, exit code 70, or a wrong result): use the
+  [bug report form](https://github.com/djynnius/ferraus/issues/new?template=bug-report.yml). Include
+  the command, the `error` from its `--json` output, and `ferraus doctor --json`. For a wrong
+  result, attach the output's sidecar (`<output>.ferraus.json`): it records the exact command,
+  resolved parameters, model hashes, ferraus version, OS, and CPU. `ferraus verify <sidecar>`
+  checks that the files still match. The paths in both may contain your user name; replace them
+  if you'd rather.
+* **How it went**, good or bad: the
+  [short feedback form](https://github.com/djynnius/ferraus/issues/new?template=how-it-went.yml)
+  asks what you tried, what worked, and what didn't. Notes like these decide what gets fixed next.
+* **A missing command or feature**: the
+  [request form](https://github.com/djynnius/ferraus/issues/new?template=feature-request.yml).
+
+Issues are public: attach audio only if you have the right to share it.

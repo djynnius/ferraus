@@ -16,6 +16,9 @@ ferraus is installed as the `ferraus` command. It is non-interactive and machine
   replacing an output is intended.
 - If a command exits with code 5, run the `error.hint` command (or retry with `-y` if the user
   agreed to downloads).
+- Exit code 70 (`internal_error`) is a bug in ferraus, not in the request. Tell the user, and
+  offer the bug report link in `error.hint` with the command and the error; attach their audio
+  only if they agree, since issues are public.
 - Find exact flags with `ferraus docs <command>` or `ferraus schema <command>`; list every
   command with `ferraus describe --agent`.
 

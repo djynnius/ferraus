@@ -10,6 +10,13 @@ change to any `--json` schema or exit code is a major version.
 - A privacy policy (`docs/guides/privacy.md`, on the docs site at `/privacy.html`): what ferraus
   stores and where, how to delete it, the only network requests it makes, and what the MCP
   server can reach. Winget's repository policy requires one.
+- Issue forms for feedback: "Tell me how it went" (what you tried, what worked, what didn't),
+  a bug report that asks for the command, the error, and `ferraus doctor --json`, and a command
+  or feature request. The README and the troubleshooting guide link them.
+
+### Changed
+- The hint of an internal error (exit code 70) links the bug report form, and the `ferraus`
+  skill tells agents that exit code 70 is a bug to report, not a problem with the request.
 
 ### Fixed
 - The adoption metrics read ghcr.io container downloads as 1 after GitHub started abbreviating
