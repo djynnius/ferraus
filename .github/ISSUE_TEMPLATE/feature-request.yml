@@ -1,0 +1,22 @@
+name: Feature or command request
+description: Something you want to do with audio that ferraus can't, or can't do well.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: What are you trying to do?
+      description: The job and who it is for, not only the feature.
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: What do you do today instead?
+      description: Another tool, a DAW, a manual step, or not at all.
+  - type: textarea
+    id: shape
+    attributes:
+      label: What might the command look like?
+      description: Optional. A sketch is fine.
+      render: shell
