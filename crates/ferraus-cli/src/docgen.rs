@@ -260,7 +260,7 @@ pub fn error_catalog() -> String {
         (
             ErrorKind::Internal,
             "`internal_error`",
-            "A bug: report it at https://github.com/djynnius/ferraus/issues with the command and sidecar.",
+            "A bug: report it with the [bug report form](https://github.com/djynnius/ferraus/issues/new?template=bug-report.yml).",
         ),
     ];
     for (k, codes, todo) in rows {

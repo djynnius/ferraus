@@ -122,7 +122,7 @@ impl Error {
 
     pub fn internal(message: impl Into<String>) -> Self {
         Error::new(ErrorKind::Internal, "internal_error", message).with_hint(
-            "Please report this at https://github.com/djynnius/ferraus/issues with the command and its sidecar",
+            "This is a bug in ferraus. Please report it with the command, this error, and `ferraus doctor --json`: https://github.com/djynnius/ferraus/issues/new?template=bug-report.yml",
         )
     }
 

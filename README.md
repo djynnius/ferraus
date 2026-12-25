@@ -36,6 +36,9 @@ ferraus master mix.wav --target streaming         # release-ready master at -14 
   cached pipeline files whose stages report their own measurements.
 * **Mastering**: one command, or an analyze → plan → verify loop an agent can drive.
 
+Tried it? [Tell me how it went](https://github.com/djynnius/ferraus/issues/new?template=how-it-went.yml):
+what worked, what didn't, what you wanted it to do. It decides what gets fixed next.
+
 ## For AI agents
 
 Every command takes `--json` and returns a stable, versioned envelope; `ferraus schema
@@ -147,6 +150,13 @@ not in the package; they download on first use (with `-y` or `models.auto_downlo
 are verified by SHA-256.
 
 Run `ferraus doctor` after installing.
+
+## Feedback
+
+ferraus is young, and a few sentences from someone who used it are worth more than another
+feature. [Tell me how it went](https://github.com/djynnius/ferraus/issues/new?template=how-it-went.yml),
+[report a bug](https://github.com/djynnius/ferraus/issues/new?template=bug-report.yml) (exit code 70
+is always one), or [ask for a command](https://github.com/djynnius/ferraus/issues/new?template=feature-request.yml).
 
 ## Documentation
 

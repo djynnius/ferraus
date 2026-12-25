@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Troubleshooting and FAQ
+    url: https://djynnius.github.io/ferraus/troubleshooting.html
+    about: Install, models and offline use, GPU, FFmpeg, plugins, and what each feature does well.
+  - name: Documentation
+    url: https://djynnius.github.io/ferraus/
+    about: Guides, tutorials, the MCP server, and a reference page for every command.
