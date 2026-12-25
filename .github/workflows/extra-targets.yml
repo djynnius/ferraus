@@ -78,7 +78,8 @@ jobs:
           mkdir -p smoke
           cd target/distrib
           if [ -f "ferraus-${{ matrix.target }}.zip" ]; then
-            unzip -o "ferraus-${{ matrix.target }}.zip" -d ../../smoke
+            # the windows-11-arm image has no unzip; Expand-Archive is part of Windows PowerShell
+            powershell -NoProfile -Command "Expand-Archive -Force -LiteralPath 'ferraus-${{ matrix.target }}.zip' -DestinationPath '../../smoke'"
           else
             tar -xJf "ferraus-${{ matrix.target }}.tar.xz" -C ../../smoke
           fi
