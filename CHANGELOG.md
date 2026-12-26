@@ -7,6 +7,12 @@ change to any `--json` schema or exit code is a major version.
 ## [Unreleased]
 
 ### Added
+- LilyPond scores read and write dynamics and text directions, preserving text placement.
+- LilyPond scores read and write sustain pedal lines and dynamic hairpins.
+- MusicXML scores read and write sustain pedal lines through `pedal` directions.
+- LilyPond scores read and write grace notes while preserving the timing of the surrounding notes.
+- Scores read and write arpeggios in MusicXML and LilyPond through the `arpeggio` field of
+  score JSON events.
 - A privacy policy (`docs/guides/privacy.md`, on the docs site at `/privacy.html`): what ferraus
   stores and where, how to delete it, the only network requests it makes, and what the MCP
   server can reach. Winget's repository policy requires one.
@@ -19,6 +25,8 @@ change to any `--json` schema or exit code is a major version.
   skill tells agents that exit code 70 is a bug to report, not a problem with the request.
 
 ### Fixed
+- LilyPond scores read and write every tempo mark together with its text, including tempo
+  changes within a measure.
 - The adoption metrics read ghcr.io container downloads as 1 after GitHub started abbreviating
   the count ("1.48K"); they now read the exact count.
 

@@ -493,7 +493,7 @@ fn write_harmony(x: &mut String, h: &Harmony, offset: u32, staff: Option<u32>) {
 
 fn write_direction(x: &mut String, d: &Direction, offset: u32, staff: Option<u32>, voice: u32) {
     let placement = d.placement.clone().unwrap_or_else(|| {
-        if d.kind == "dynamic" || d.kind == "wedge" {
+        if d.kind == "dynamic" || d.kind == "wedge" || d.kind == "pedal" {
             "below".into()
         } else {
             "above".into()
@@ -508,6 +508,9 @@ fn write_direction(x: &mut String, d: &Direction, offset: u32, staff: Option<u32
         }
         "wedge" => {
             let _ = writeln!(x, "          <wedge type=\"{}\"/>", esc(&d.value));
+        }
+        "pedal" => {
+            let _ = writeln!(x, "          <pedal type=\"{}\" line=\"yes\"/>", esc(&d.value));
         }
         _ => {
             let _ = writeln!(x, "          <words>{}</words>", esc(&d.value));
@@ -530,12 +533,13 @@ fn write_direction(x: &mut String, d: &Direction, offset: u32, staff: Option<u32
     x.push_str("      </direction>\n");
 }
 
-fn dynamic_tag(v: &str) -> String {
-    const KNOWN: &[&str] = &[
-        "pppppp", "ppppp", "pppp", "ppp", "pp", "p", "mp", "mf", "f", "ff", "fff", "ffff", "fffff", "ffffff", "sf",
-        "sfz", "sffz", "sfp", "fp", "rf", "rfz", "fz", "pf", "sfpp", "n",
-    ];
-    if KNOWN.contains(&v) {
+pub(crate) const DYNAMICS: &[&str] = &[
+    "pppppp", "ppppp", "pppp", "ppp", "pp", "p", "mp", "mf", "f", "ff", "fff", "ffff", "fffff", "ffffff", "sf", "sfz",
+    "sffz", "sfp", "fp", "rf", "rfz", "fz", "pf", "sfpp", "n",
+];
+
+pub(crate) fn dynamic_tag(v: &str) -> String {
+    if DYNAMICS.contains(&v) {
         v.to_string()
     } else {
         "mf".to_string()
@@ -713,6 +717,9 @@ fn write_event(
             if e.articulations.iter().any(|a| a == "fermata") {
                 nots.push_str("          <fermata/>\n");
             }
+        }
+        if e.arpeggio && n.is_some() {
+            nots.push_str("          <arpeggiate/>\n");
         }
         if !nots.is_empty() {
             x.push_str("        <notations>\n");
@@ -1070,16 +1077,30 @@ pub fn read(text: &str) -> Result<(Score, Vec<String>)> {
                                             placement: placement.clone(),
                                         });
                                     }
+                                    "pedal" => {
+                                        let value = match item.attribute("type").unwrap_or("") {
+                                            "start" | "continue" | "resume" => Some("start"),
+                                            "stop" | "discontinue" => Some("stop"),
+                                            "change" => Some("change"),
+                                            _ => None,
+                                        };
+                                        match value {
+                                            Some(v) => ms[(staff - 1) as usize].directions.push(Direction {
+                                                offset: at,
+                                                kind: "pedal".into(),
+                                                value: v.into(),
+                                                placement: placement.clone(),
+                                            }),
+                                            None => unsupported.push(format!(
+                                                "measure {number}: pedal type \"{}\" ignored",
+                                                item.attribute("type").unwrap_or("")
+                                            )),
+                                        }
+                                    }
                                     other => {
                                         if !matches!(
                                             other,
-                                            "segno"
-                                                | "coda"
-                                                | "rehearsal"
-                                                | "pedal"
-                                                | "octave-shift"
-                                                | "dashes"
-                                                | "bracket"
+                                            "segno" | "coda" | "rehearsal" | "octave-shift" | "dashes" | "bracket"
                                         ) {
                                             unsupported.push(format!("measure {number}: direction <{other}> ignored"));
                                         }
@@ -1120,6 +1141,7 @@ pub fn read(text: &str) -> Result<(Score, Vec<String>)> {
                                 {
                                     last.event.notes.push(n);
                                     last.event.rest = false;
+                                    last.event.arpeggio |= ev.arpeggio;
                                     continue;
                                 }
                                 // stray chord flag: treat as a new event at the last start
@@ -1404,6 +1426,7 @@ fn read_note(
                     }
                 }
                 "fermata" => ev.articulations.push("fermata".into()),
+                "arpeggiate" => ev.arpeggio = !ev.rest,
                 "dynamics" => {
                     if let Some(d) = k.children().find(|d| d.is_element()) {
                         ev.dynamic = Some(d.tag_name().name().to_string());

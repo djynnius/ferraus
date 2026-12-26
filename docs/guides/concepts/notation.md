@@ -31,6 +31,38 @@ for what is and is not read.
 * **Chord symbols**: `C`, `Am7`, `G/B` (slash chords carry the bass); `--chords diagrams` adds
   guitar fretboard diagrams.
 
+## Score JSON notation marks
+
+* **Arpeggios**: set `"arpeggio": true` on a note or chord event. MusicXML and LilyPond
+  read and write this mark. It is omitted from the JSON when false.
+
+* **Grace notes**: set `"grace": true` and `"duration": 0` on an event, with its written
+  `type` and `dots`. MusicXML and LilyPond read and write grace notes. LilyPond writes
+  consecutive grace notes as `\grace { ... }`, using an eighth note when no type is given.
+
+* **Sustain pedal**: add a direction to a measure with `"kind": "pedal"` and a `value` of
+  `"start"`, `"stop"`, or `"change"`. MusicXML reads and writes these as pedal bracket lines,
+  placed below the staff unless `placement` specifies otherwise. LilyPond reads and writes them as
+  bracket lines using `\sustainOn` and `\sustainOff`.
+
+* **Hairpins**: add a direction with `"kind": "wedge"` and a `value` of `"crescendo"`,
+  `"diminuendo"`, or `"stop"`. LilyPond reads and writes these as `\<`, `\>`, and `\!`. When reading LilyPond, a dynamic
+  also ends an active hairpin.
+
+* **Dynamics and text**: add a direction with `"kind": "dynamic"` and a dynamic such as
+  `"mf"`, or `"kind": "words"` and the text to print. MusicXML and LilyPond read and write
+  both. Text is placed above the staff unless `placement` is `"below"`. Other direction kinds
+  are written as text.
+
+* **Tempo marks**: add entries to a measure's `tempo` list with an `offset`, a `bpm` in
+  quarter notes per minute, and optional `text`. MusicXML and LilyPond read and write every
+  tempo mark, including changes within a measure. LilyPond writes the metronome value as a
+  whole number of quarter notes per minute.
+
+LilyPond attaches each direction and tempo mark to the principal event at its offset, or to
+the beginning of the event containing it, on the first available voice of the staff. A mark at
+the end of a measure moves to the first event of the next measure.
+
 Every note carries a confidence and every measure an aggregate; low-confidence measures are
 listed with the reason so you (or an agent) know which bars to check.
 

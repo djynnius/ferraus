@@ -284,7 +284,8 @@ pub struct GuitarFrame {
 pub struct Direction {
     #[serde(default)]
     pub offset: u32,
-    /// `dynamic` (value `p`, `mf`, `ff`...), `words`, `wedge` (`crescendo`, `diminuendo`, `stop`).
+    /// `dynamic` (value `p`, `mf`, `ff`...), `words`, `wedge` (`crescendo`, `diminuendo`, `stop`),
+    /// `pedal` (sustain pedal: `start`, `stop`, `change`).
     pub kind: String,
     pub value: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -391,6 +392,9 @@ pub struct Event {
     /// `staccato`, `tenuto`, `accent`, `marcato`, `staccatissimo`, `legato`, `fermata`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub articulations: Vec<String>,
+    /// Arpeggiated note or chord.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub arpeggio: bool,
     /// Dynamic marking attached to this event (`p`, `mf`, `ff`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dynamic: Option<String>,
@@ -424,6 +428,7 @@ impl Event {
             lyrics: Vec::new(),
             solfa: None,
             articulations: Vec::new(),
+            arpeggio: false,
             dynamic: None,
             slurs: Vec::new(),
             confidence: None,

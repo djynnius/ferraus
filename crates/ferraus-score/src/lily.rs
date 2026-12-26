@@ -294,10 +294,50 @@ fn voice_id(score: &Score, st: &Staff, vn: u32) -> String {
     format!("{pid}-{}-v{vn}", st.number)
 }
 
+/// Quote a LilyPond string, escaping characters that would end or alter it.
+fn ly_quote(s: &str) -> String {
+    let mut out = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' | '\r' | '\t' => out.push(' '),
+            _ => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
 fn wrap(s: &str, width: usize) -> Vec<String> {
     let mut out = Vec::new();
     let mut cur = String::new();
-    for tok in s.split(' ') {
+    // Keep quoted strings together so that wrapping preserves their contents.
+    let mut toks: Vec<String> = Vec::new();
+    let mut quoted = false;
+    let mut escaped = false;
+    let mut pending = String::new();
+    for (i, part) in s.split(' ').enumerate() {
+        if i > 0 {
+            if quoted {
+                pending.push(' ');
+            } else {
+                toks.push(std::mem::take(&mut pending));
+            }
+        }
+        pending.push_str(part);
+        for c in part.chars() {
+            if escaped {
+                escaped = false;
+            } else if quoted && c == '\\' {
+                escaped = true;
+            } else if c == '"' {
+                quoted = !quoted;
+            }
+        }
+    }
+    toks.push(pending);
+    for tok in &toks {
         if !cur.is_empty() && cur.len() + tok.len() + 1 > width {
             out.push(std::mem::take(&mut cur));
         }
@@ -315,11 +355,244 @@ fn wrap(s: &str, width: usize) -> Vec<String> {
     out
 }
 
+/// Marks assigned to the principal events of each measure.
+struct MarkPlan<T> {
+    voices: Vec<u32>,
+    events: Vec<Vec<Vec<T>>>,
+    end: Vec<T>,
+}
+
+/// Attach each mark to the principal event starting at its offset, or to the event
+/// containing it. Marks at the end of a measure move to the next available event.
+fn plan_marks<T: Copy>(st: &Staff, marks: impl Fn(usize) -> Vec<(u32, T)>) -> MarkPlan<T> {
+    let nv = if st.measures.iter().any(|m| m.voices.len() > 1) { 2 } else { 1 };
+    let mut plan = MarkPlan { voices: Vec::new(), events: Vec::new(), end: Vec::new() };
+    let mut pending: Vec<T> = Vec::new();
+    for (mi, m) in st.measures.iter().enumerate() {
+        let vn = (1..=nv)
+            .find(|vn| m.voices.iter().any(|v| v.number == *vn && v.events.iter().any(|e| !e.grace && e.duration > 0)))
+            .unwrap_or(1);
+        let voice = m.voices.iter().find(|v| v.number == vn);
+        let mut current = marks(mi);
+        current.sort_by_key(|(offset, _)| *offset);
+        let mut items: Vec<(u32, T)> = pending.drain(..).map(|t| (0, t)).collect();
+        items.extend(current);
+
+        // An absent voice is written as one spacer covering the measure.
+        let spans: Vec<(bool, u32)> = match voice {
+            Some(v) => v.events.iter().map(|e| (!e.grace && e.duration > 0, e.duration)).collect(),
+            None => {
+                let len: u32 =
+                    m.voices.iter().map(|v| v.events.iter().map(|e| e.duration).sum::<u32>()).max().unwrap_or(0);
+                vec![(true, len.max(1))]
+            }
+        };
+        let mut events: Vec<Vec<T>> = (0..spans.len()).map(|_| Vec::new()).collect();
+        let mut idx = 0;
+        let mut pos = 0u32;
+        for (ei, (principal, duration)) in spans.iter().enumerate() {
+            if !principal {
+                continue;
+            }
+            let end = pos + duration;
+            while idx < items.len() && items[idx].0 < end {
+                events[ei].push(items[idx].1);
+                idx += 1;
+            }
+            pos = end;
+        }
+        pending.extend(items[idx..].iter().map(|(_, t)| *t));
+        plan.voices.push(vn);
+        plan.events.push(events);
+    }
+    plan.end = pending;
+    plan
+}
+
+fn is_hairpin_stop(d: &Direction) -> bool {
+    d.kind == "wedge" && d.value == "stop"
+}
+
+fn is_hairpin_start(d: &Direction) -> bool {
+    d.kind == "wedge" && matches!(d.value.as_str(), "crescendo" | "diminuendo")
+}
+
+/// End an active hairpin before starting another one on the same event.
+fn order_directions<'a>(mut dirs: Vec<&'a Direction>, active: &mut bool) -> Vec<&'a Direction> {
+    if *active {
+        let start = dirs.iter().position(|d| is_hairpin_start(d));
+        let stop = dirs.iter().position(|d| is_hairpin_stop(d));
+        if let (Some(start), Some(stop)) = (start, stop) {
+            if stop > start {
+                let d = dirs.remove(stop);
+                dirs.insert(start, d);
+            }
+        }
+    }
+    for d in &dirs {
+        if is_hairpin_start(d) {
+            *active = true;
+        } else if is_hairpin_stop(d) || d.kind == "dynamic" {
+            *active = false;
+        }
+    }
+    dirs
+}
+
+fn ly_dynamic(d: &str) -> String {
+    match d {
+        // MusicXML dynamics that LilyPond does not define as commands.
+        "pppppp" | "ffffff" | "sffz" | "rf" | "pf" | "sfpp" => {
+            format!("-#(make-dynamic-script {})", ly_quote(d))
+        }
+        _ if crate::musicxml::DYNAMICS.contains(&d) => format!("\\{d}"),
+        _ => format!("\\{}", crate::musicxml::dynamic_tag(d)),
+    }
+}
+
+fn ly_event_dynamic(d: &str) -> String {
+    if crate::musicxml::DYNAMICS.contains(&d) {
+        ly_dynamic(d)
+    } else {
+        format!("\\{d}")
+    }
+}
+
+fn ly_direction(d: &Direction) -> String {
+    match (d.kind.as_str(), d.value.as_str()) {
+        ("pedal", "start") => "\\sustainOn".into(),
+        ("pedal", "stop") => "\\sustainOff".into(),
+        ("pedal", "change") => "\\sustainOff\\sustainOn".into(),
+        ("wedge", "crescendo") => "\\<".into(),
+        ("wedge", "diminuendo") => "\\>".into(),
+        ("wedge", "stop") => "\\!".into(),
+        ("dynamic", value) => {
+            let dy = ly_dynamic(value);
+            if d.placement.as_deref() == Some("above") {
+                format!("^{}", dy.strip_prefix('-').unwrap_or(&dy))
+            } else {
+                dy
+            }
+        }
+        ("pedal" | "wedge", _) => String::new(),
+        (_, value) => {
+            let prefix = if d.placement.as_deref() == Some("below") { '_' } else { '^' };
+            format!("{prefix}\\markup {{ {} }}", ly_quote(value))
+        }
+    }
+}
+
+fn plan_directions(st: &Staff) -> MarkPlan<&Direction> {
+    let mut plan = plan_marks(st, |mi| st.measures[mi].directions.iter().map(|d| (d.offset, d)).collect());
+    let mut active = false;
+    for (mi, m) in plan.events.iter_mut().enumerate() {
+        let vn = plan.voices[mi];
+        let voice = st.measures[mi].voices.iter().find(|v| v.number == vn);
+        for (ei, dirs) in m.iter_mut().enumerate() {
+            let event_dynamic = voice.and_then(|v| v.events.get(ei)).and_then(|e| e.dynamic.as_ref());
+            let mut seen: Vec<&str> = event_dynamic.into_iter().map(String::as_str).collect();
+            dirs.retain(|d| {
+                if d.kind != "dynamic" {
+                    return true;
+                }
+                if seen.contains(&d.value.as_str()) {
+                    false
+                } else {
+                    seen.push(d.value.as_str());
+                    true
+                }
+            });
+            if event_dynamic.is_some() {
+                // The event's dynamic ends any active hairpin.
+                active = false;
+            }
+            *dirs = order_directions(std::mem::take(dirs), &mut active);
+        }
+    }
+    plan.end = order_directions(std::mem::take(&mut plan.end), &mut active);
+    plan
+}
+
+fn ly_tempo(t: &TempoMark) -> String {
+    let bpm = t.bpm.round() as i64;
+    match &t.text {
+        Some(text) if !text.is_empty() => format!("\\tempo {} 4 = {bpm}", ly_quote(text)),
+        _ => format!("\\tempo 4 = {bpm}"),
+    }
+}
+
+fn render_directions(dirs: &[&Direction]) -> String {
+    dirs.iter().map(|d| ly_direction(d)).collect()
+}
+
+fn is_spanner_direction(d: &Direction) -> bool {
+    matches!(d.kind.as_str(), "pedal" | "wedge")
+}
+
+/// Text and dynamics at the end of the piece are placed near the end of the last event,
+/// because LilyPond cannot engrave them after the final barline.
+fn final_annotations(dirs: &[&Direction], duration: u32, div: u32, tup: Option<(u32, u32)>) -> Vec<String> {
+    let (a, b) = tup.unwrap_or((1, 1));
+    let num = duration as u64 * 7 * a as u64;
+    let den = div.max(1) as u64 * 8 * b.max(1) as u64;
+    let g = crate::pitch::gcd(num, den).max(1);
+    let delay = format!("4*{}/{}", num / g, den / g);
+    dirs.iter()
+        .filter(|d| !is_spanner_direction(d))
+        .map(|d| {
+            let annotation = if d.kind == "dynamic" {
+                let dy = ly_dynamic(&d.value);
+                if d.placement.as_deref() == Some("above") {
+                    format!("^{}", dy.strip_prefix('-').unwrap_or(&dy))
+                } else if dy.starts_with('-') {
+                    dy
+                } else {
+                    format!("-{dy}")
+                }
+            } else {
+                let prefix = if d.placement.as_deref() == Some("below") { '_' } else { '^' };
+                format!("{prefix}{}", ly_quote(&d.value))
+            };
+            format!("\\after {delay} {annotation}")
+        })
+        .collect()
+}
+
 fn voice_music(score: &Score, st: &Staff, vn: u32, drums: bool, with_meta: bool) -> String {
     let div = score.divisions;
     let mut toks: Vec<String> = Vec::new();
     let mut cur_time: Option<TimeSig> = None;
     let mut cur_key: Option<KeySig> = None;
+    let directions = plan_directions(st);
+    let tempos = plan_marks(st, |mi| st.measures[mi].tempo.iter().map(|t| (t.offset, t)).collect());
+    let final_event = if directions.end.iter().any(|d| !is_spanner_direction(d)) {
+        st.measures.iter().enumerate().rev().find_map(|(mi, m)| {
+            let carrier = directions.voices[mi];
+            match m.voices.iter().find(|v| v.number == carrier) {
+                Some(v) => v
+                    .events
+                    .iter()
+                    .enumerate()
+                    .rev()
+                    .find(|(_, e)| !e.grace && e.duration > 0)
+                    .map(|(ei, e)| (mi, ei, carrier, e.duration, e.tuplet.map(|t| (t.actual, t.normal)))),
+                None => {
+                    let len: u32 =
+                        m.voices.iter().map(|v| v.events.iter().map(|e| e.duration).sum::<u32>()).max().unwrap_or(0);
+                    Some((mi, 0, carrier, len.max(1), None))
+                }
+            }
+        })
+    } else {
+        None
+    };
+    if vn == 1 && st.measures.iter().any(|m| m.directions.iter().any(|d| d.kind == "pedal")) {
+        let ctx = if drums { "DrumStaff" } else { "Staff" };
+        toks.push(format!("\\set {ctx}.pedalSustainStyle = #'bracket"));
+        if directions.end.iter().any(|d| d.kind == "pedal" && d.value == "stop") {
+            toks.push(format!("\\override {ctx}.PianoPedalBracket.to-barline = ##t"));
+        }
+    }
     for (mi, m) in st.measures.iter().enumerate() {
         let time = Score::time_at(st, mi);
         let key = Score::key_at(st, mi);
@@ -350,11 +623,6 @@ fn voice_music(score: &Score, st: &Staff, vn: u32, drums: bool, with_meta: bool)
             toks.push(format!("\\time {}/{}", time.beats, time.beat_type));
             cur_time = Some(time);
         }
-        if with_meta {
-            if let Some(t) = m.tempo.first() {
-                toks.push(format!("\\tempo 4 = {}", t.bpm.round() as i64));
-            }
-        }
         let voice = m.voices.iter().find(|v| v.number == vn);
         let len: u32 = m.voices.iter().map(|v| v.events.iter().map(|e| e.duration).sum::<u32>()).max().unwrap_or(0);
         if mi == 0 && m.implicit {
@@ -370,22 +638,64 @@ fn voice_music(score: &Score, st: &Staff, vn: u32, drums: bool, with_meta: bool)
                 }
             }
         }
+        let with_directions = directions.voices[mi] == vn;
         match voice {
             None => {
                 // spacer for an absent voice
-                toks.push(format!("s{}", dur_for(len.max(1), div, None)));
+                if with_directions {
+                    toks.extend(tempos.events[mi][0].iter().map(|t| ly_tempo(t)));
+                }
+                if let Some((fm, 0, fv, duration, tup)) = final_event {
+                    if fm == mi && fv == vn {
+                        toks.extend(final_annotations(&directions.end, duration, div, tup));
+                    }
+                }
+                let mut tok = format!("s{}", dur_for(len.max(1), div, None));
+                if with_directions {
+                    tok.push_str(&render_directions(&directions.events[mi][0]));
+                }
+                toks.push(tok);
             }
             Some(v) => {
                 let mut in_tuplet = false;
-                for e in &v.events {
+                let mut in_grace = false;
+                for (ei, e) in v.events.iter().enumerate() {
+                    if with_directions && (ei == 0 || (!v.events[ei - 1].grace && v.events[ei - 1].duration > 0)) {
+                        if let Some(k) = (ei..v.events.len()).find(|&k| !v.events[k].grace && v.events[k].duration > 0)
+                        {
+                            toks.extend(tempos.events[mi][k].iter().map(|t| ly_tempo(t)));
+                        }
+                    }
                     if let Some(t) = e.tuplet {
                         if t.start && !in_tuplet {
+                            if in_grace {
+                                toks.push("}".into());
+                                in_grace = false;
+                            }
                             toks.push(format!("\\tuplet {}/{} {{", t.actual, t.normal));
                             in_tuplet = true;
                         }
                     }
+                    if e.grace && !in_grace {
+                        toks.push("\\grace {".into());
+                        in_grace = true;
+                    }
                     let tup = e.tuplet.map(|t| (t.actual, t.normal));
-                    let d = if e.measure_rest { dur_for(e.duration, div, None) } else { dur_for(e.duration, div, tup) };
+                    let d = if e.grace {
+                        match &e.note_type {
+                            Some(t) => ly_dur(t, e.dots),
+                            None => "8".into(),
+                        }
+                    } else if e.measure_rest {
+                        dur_for(e.duration, div, None)
+                    } else {
+                        dur_for(e.duration, div, tup)
+                    };
+                    if let Some((fm, fe, fv, duration, tup)) = final_event {
+                        if fm == mi && fe == ei && fv == vn {
+                            toks.extend(final_annotations(&directions.end, duration, div, tup));
+                        }
+                    }
                     let mut tok = String::new();
                     if let Some(dy) = &e.dynamic {
                         let _ = dy;
@@ -431,14 +741,38 @@ fn voice_music(score: &Score, st: &Staff, vn: u32, drums: bool, with_meta: bool)
                             _ => "",
                         });
                     }
+                    if e.arpeggio && !e.is_rest() {
+                        tok.push_str("\\arpeggio");
+                    }
+                    let dirs: &[&Direction] = if with_directions { &directions.events[mi][ei] } else { &[] };
                     if let Some(dy) = &e.dynamic {
-                        tok.push('\\');
-                        tok.push_str(dy);
+                        // Close a previous hairpin before the dynamic, and write the dynamic
+                        // before any hairpin that starts here.
+                        let mut written = false;
+                        for d in dirs {
+                            if !written && !is_hairpin_stop(d) {
+                                tok.push_str(&ly_event_dynamic(dy));
+                                written = true;
+                            }
+                            tok.push_str(&ly_direction(d));
+                        }
+                        if !written {
+                            tok.push_str(&ly_event_dynamic(dy));
+                        }
+                    } else {
+                        tok.push_str(&render_directions(dirs));
                     }
                     for sl in &e.slurs {
                         tok.push_str(if sl == "start" { "(" } else { ")" });
                     }
                     toks.push(tok);
+                    if in_grace
+                        && (!v.events.get(ei + 1).map(|n| n.grace).unwrap_or(false)
+                            || (in_tuplet && e.tuplet.map(|t| t.stop).unwrap_or(false)))
+                    {
+                        toks.push("}".into());
+                        in_grace = false;
+                    }
                     if let Some(t) = e.tuplet {
                         if t.stop && in_tuplet {
                             toks.push("}".into());
@@ -448,6 +782,27 @@ fn voice_music(score: &Score, st: &Staff, vn: u32, drums: bool, with_meta: bool)
                 }
                 if in_tuplet {
                     toks.push("}".into());
+                }
+            }
+        }
+        if mi + 1 == st.measures.len() && with_directions {
+            toks.extend(tempos.end.iter().map(|t| ly_tempo(t)));
+        }
+        if mi + 1 == st.measures.len() && with_directions && !directions.end.is_empty() {
+            let end: String = directions
+                .end
+                .iter()
+                .filter(|d| final_event.is_none() || is_spanner_direction(d))
+                .map(|d| ly_direction(d))
+                .collect();
+            if !end.is_empty() {
+                toks.push(format!("<>{end}"));
+                // A hairpin ending at an incomplete final measure needs a barline.
+                if len < time.measure_divisions(div)
+                    && directions.end.iter().any(|d| is_hairpin_stop(d))
+                    && !matches!(m.barline.as_deref(), Some("light-heavy" | "light-light"))
+                {
+                    toks.push("\\bar \"\"".into());
                 }
             }
         }
@@ -546,6 +901,9 @@ fn tokenize(src: &str) -> Vec<Tok> {
                 let mut j = i + 1;
                 let mut s = String::new();
                 while j < chars.len() && chars[j] != '"' {
+                    if chars[j] == '\\' && j + 1 < chars.len() && matches!(chars[j + 1], '"' | '\\') {
+                        j += 1;
+                    }
                     s.push(chars[j]);
                     j += 1;
                 }
@@ -574,8 +932,17 @@ fn tokenize(src: &str) -> Vec<Tok> {
                 }
                 if j < chars.len() && chars[j] == '(' {
                     let mut depth = 0;
+                    let mut quoted = false;
                     while j < chars.len() {
-                        if chars[j] == '(' {
+                        if quoted {
+                            if chars[j] == '\\' && j + 1 < chars.len() {
+                                j += 1;
+                            } else if chars[j] == '"' {
+                                quoted = false;
+                            }
+                        } else if chars[j] == '"' {
+                            quoted = true;
+                        } else if chars[j] == '(' {
                             depth += 1;
                         } else if chars[j] == ')' {
                             depth -= 1;
@@ -647,14 +1014,25 @@ struct LyNote {
     /// Length in quarter notes as a rational (num, den).
     len: (u64, u64),
     tuplet: Option<(u32, u32)>,
+    /// Written duration of a grace note, which takes no time.
+    grace: Option<(u64, u64)>,
     articulations: Vec<String>,
-    dynamic: Option<String>,
+    arpeggio: bool,
 }
 
 struct LyVoice {
     notes: Vec<LyNote>,
     /// (note index, key, time, partial, repeat cmd)
     events: Vec<(usize, String)>,
+    /// Directions and the index of the note at whose start they occur.
+    directions: Vec<(usize, Direction)>,
+    tempos: Vec<(usize, TempoMark)>,
+}
+
+impl LyVoice {
+    fn add_direction(&mut self, index: usize, kind: &str, value: &str, placement: Option<String>) {
+        self.directions.push((index, Direction { offset: 0, kind: kind.into(), value: value.into(), placement }));
+    }
 }
 
 fn parse_dur(s: &str) -> Option<((u64, u64), usize)> {
@@ -921,7 +1299,9 @@ pub fn read(src: &str) -> Result<Score> {
     for s in &staves {
         for v in &s.voices {
             for n in &v.notes {
-                den = lcm(den, n.len.1);
+                if n.grace.is_none() {
+                    den = lcm(den, n.len.1);
+                }
             }
         }
     }
@@ -950,6 +1330,23 @@ pub fn read(src: &str) -> Result<Score> {
         for (si, st) in members.iter().enumerate() {
             part.staves.push(build_staff(st.voices.as_slice(), div, si as u32 + 1, drums));
         }
+        // Tempo marks belong to the first staff, as in MusicXML.
+        if part.staves.len() > 1 {
+            let (first, rest) = part.staves.split_at_mut(1);
+            for st in rest {
+                for (mi, m) in st.measures.iter_mut().enumerate() {
+                    let tempos = std::mem::take(&mut m.tempo);
+                    if let Some(target) = first[0].measures.get_mut(mi) {
+                        for t in tempos {
+                            if !target.tempo.contains(&t) {
+                                target.tempo.push(t);
+                            }
+                        }
+                        target.tempo.sort_by_key(|t| t.offset);
+                    }
+                }
+            }
+        }
         score.parts.push(part);
     }
     Ok(score)
@@ -961,7 +1358,6 @@ fn build_staff(voices: &[LyVoice], div: u32, number: u32, drums: bool) -> Staff 
     let mut key = KeySig::major(0);
     let mut clef = if drums { Clef::percussion() } else { Clef::treble() };
     let mut partial: Option<u64> = None;
-    let mut tempo: Option<f64> = None;
     let mut meta_at: Vec<(usize, String)> = Vec::new();
     if let Some(v) = voices.first() {
         meta_at = v.events.clone();
@@ -989,8 +1385,6 @@ fn build_staff(voices: &[LyVoice], div: u32, number: u32, drums: bool) -> Staff 
                 let (a, b): (u64, u64) = (a.parse().unwrap_or(1), b.parse().unwrap_or(1));
                 partial = Some(a * div as u64 / b.max(1));
             }
-        } else if let Some(t) = m.strip_prefix("tempo ") {
-            tempo = t.parse().ok();
         }
     }
     let mlen = time.measure_divisions(div) as u64;
@@ -1023,9 +1417,9 @@ fn build_staff(voices: &[LyVoice], div: u32, number: u32, drums: bool) -> Staff 
         };
         for (ni, n) in v.notes.iter().enumerate() {
             let _ = ni;
-            let mut d = n.len.0 * div as u64 / n.len.1;
+            let mut d = if n.grace.is_some() { 0 } else { n.len.0 * div as u64 / n.len.1 };
             let mut first = true;
-            while d > 0 {
+            while d > 0 || (n.grace.is_some() && first) {
                 let room = cap(mi) - pos;
                 let take = d.min(room);
                 let mut ev = if n.rest {
@@ -1056,7 +1450,13 @@ fn build_staff(voices: &[LyVoice], div: u32, number: u32, drums: bool) -> Staff 
                 };
                 if first {
                     ev.articulations = n.articulations.clone();
-                    ev.dynamic = n.dynamic.clone();
+                    ev.arpeggio = n.arpeggio;
+                }
+                if let Some(written) = n.grace {
+                    ev.grace = true;
+                    let (t, dots) = grace_type(written);
+                    ev.note_type = Some(t.into());
+                    ev.dots = dots;
                 }
                 if let Some((a, b)) = n.tuplet {
                     ev.tuplet = Some(Tuplet { actual: a, normal: b, start: false, stop: false });
@@ -1112,7 +1512,9 @@ fn build_staff(voices: &[LyVoice], div: u32, number: u32, drums: bool) -> Staff 
         let mut acc = 0u64;
         for n in &v.notes {
             starts.push(acc);
-            acc += n.len.0 * div as u64 / n.len.1;
+            if n.grace.is_none() {
+                acc += n.len.0 * div as u64 / n.len.1;
+            }
         }
         starts.push(acc);
         let measure_of = |pos: u64| -> usize {
@@ -1205,6 +1607,43 @@ fn build_staff(voices: &[LyVoice], div: u32, number: u32, drums: bool) -> Staff 
             }
         }
     }
+    if !measures.is_empty() {
+        for (vi, v) in voices.iter().enumerate() {
+            let starts = note_starts(v, div);
+            for (idx, d) in &v.directions {
+                let pos = starts.get(*idx).copied().unwrap_or(*starts.last().unwrap());
+                let (mi, offset) = measure_offset(pos, partial, mlen, measures.len());
+                let m = &mut measures[mi];
+                if d.kind == "dynamic" && d.placement.is_none() && pos < *starts.last().unwrap() {
+                    // Prefer the voice carrying the dynamic, then look for another visible event.
+                    let mut order: Vec<usize> = (0..m.voices.len()).collect();
+                    order.sort_by_key(|&k| m.voices[k].number != vi as u32 + 1);
+                    let mut placed = false;
+                    'voices: for k in order {
+                        let mut at = 0u32;
+                        for e in &mut m.voices[k].events {
+                            if at == offset && e.visible && e.dynamic.is_none() && !e.grace {
+                                e.dynamic = Some(d.value.clone());
+                                placed = true;
+                                break 'voices;
+                            }
+                            at += e.duration;
+                            if at > offset {
+                                break;
+                            }
+                        }
+                    }
+                    if placed {
+                        continue;
+                    }
+                }
+                m.directions.push(Direction { offset, ..d.clone() });
+            }
+        }
+        for m in &mut measures {
+            m.directions.sort_by_key(|d| d.offset);
+        }
+    }
     for m in measures.iter_mut() {
         if m.voices.is_empty() {
             let mut r = Event::rest(mlen as u32);
@@ -1222,20 +1661,96 @@ fn build_staff(voices: &[LyVoice], div: u32, number: u32, drums: bool) -> Staff 
             m0.key = Some(key);
         }
         m0.clef = Some(clef);
-        if let Some(t) = tempo {
-            m0.tempo.push(TempoMark { offset: 0, bpm: t, text: None });
+    }
+    if !measures.is_empty() {
+        for v in voices {
+            let starts = note_starts(v, div);
+            for (idx, t) in &v.tempos {
+                let pos = starts.get(*idx).copied().unwrap_or(*starts.last().unwrap());
+                let (mi, offset) = measure_offset(pos, partial, mlen, measures.len());
+                let mark = TempoMark { offset, ..t.clone() };
+                if !measures[mi].tempo.contains(&mark) {
+                    measures[mi].tempo.push(mark);
+                }
+            }
+        }
+        for m in &mut measures {
+            m.tempo.sort_by_key(|t| t.offset);
         }
     }
     Staff { number, measures }
 }
 
+/// Start of every note in a voice, followed by the end of the voice.
+fn note_starts(v: &LyVoice, div: u32) -> Vec<u64> {
+    let mut starts = Vec::with_capacity(v.notes.len() + 1);
+    let mut acc = 0u64;
+    for n in &v.notes {
+        starts.push(acc);
+        if n.grace.is_none() {
+            acc += n.len.0 * div as u64 / n.len.1;
+        }
+    }
+    starts.push(acc);
+    starts
+}
+
+/// Measure and offset of an absolute position; the end of the piece belongs to the last measure.
+fn measure_offset(pos: u64, partial: Option<u64>, mlen: u64, count: usize) -> (usize, u32) {
+    let p0 = partial.unwrap_or(mlen);
+    let mi = if pos < p0 { 0 } else { 1 + ((pos - p0) / mlen) as usize };
+    let mi = mi.min(count - 1);
+    let start = if mi == 0 { 0 } else { p0 + (mi as u64 - 1) * mlen };
+    (mi, pos.saturating_sub(start) as u32)
+}
+
 fn parse_music(toks: &[Tok], start: usize) -> Result<(LyVoice, usize)> {
-    let mut v = LyVoice { notes: Vec::new(), events: Vec::new() };
+    let mut v = LyVoice { notes: Vec::new(), events: Vec::new(), directions: Vec::new(), tempos: Vec::new() };
     let mut i = start;
     let mut depth = 0i32;
     let mut last_len = (1u64, 1u64);
     let mut tuplets: Vec<(u32, u32, i32)> = Vec::new();
-    while i < toks.len() {
+    let mut grace_until = 0usize;
+    let mut empty_chord = false;
+    let mut hairpin = false;
+    let mut delayed: Vec<Direction> = Vec::new();
+    let mut delayed_after: Option<usize> = None;
+    while i <= toks.len() {
+        if !delayed.is_empty() && delayed_after.is_none() {
+            delayed_after = Some(v.notes.len());
+        }
+        // Delayed annotations occur at the end of the event they precede.
+        if let Some(before) = delayed_after {
+            if v.notes.len() > before && v.notes.last().map(|n| n.grace.is_none()).unwrap_or(false) {
+                let continues = match toks.get(i) {
+                    Some(Tok::Cmd(c)) => !matches!(
+                        c.as_str(),
+                        "after"
+                            | "tempo"
+                            | "grace"
+                            | "acciaccatura"
+                            | "appoggiatura"
+                            | "tuplet"
+                            | "times"
+                            | "bar"
+                            | "set"
+                            | "time"
+                            | "key"
+                            | "clef"
+                    ),
+                    Some(Tok::Str(_)) => direction_prefix(toks, i).is_some(),
+                    Some(Tok::Word(w)) => w.starts_with(['^', '_', '-', '~', '#']),
+                    _ => false,
+                };
+                if !continues {
+                    flush_delayed(&mut v, &mut delayed, &mut hairpin);
+                    delayed_after = None;
+                }
+            }
+        }
+        if i == toks.len() {
+            break;
+        }
         match &toks[i] {
             Tok::Open => {
                 depth += 1;
@@ -1289,30 +1804,21 @@ fn parse_music(toks: &[Tok], start: usize) -> Result<(LyVoice, usize)> {
                         i += 2;
                     }
                     "tempo" => {
-                        // \tempo 4 = 120
-                        let mut j = i + 1;
-                        let mut bpm = None;
-                        while j < toks.len() && j < i + 5 {
-                            if let Tok::Word(w) = &toks[j] {
-                                if let Some(b) = w.strip_prefix('=') {
-                                    if !b.is_empty() {
-                                        bpm = b.parse::<f64>().ok();
-                                    }
-                                } else if w != "4" && w != "=" {
-                                    if let Ok(b) = w.parse::<f64>() {
-                                        bpm = Some(b);
-                                    }
+                        // \tempo ["text"] [4 = 120]
+                        let (text, bpm, end) = parse_tempo(toks, i + 1);
+                        match bpm {
+                            Some(bpm) => v.tempos.push((v.notes.len(), TempoMark { offset: 0, bpm, text })),
+                            None => {
+                                if let Some(text) = text {
+                                    v.add_direction(v.notes.len(), "words", &text, Some("above".into()));
                                 }
                             }
-                            j += 1;
-                            if bpm.is_some() {
-                                break;
-                            }
                         }
-                        if let Some(b) = bpm {
-                            v.events.push((v.notes.len(), format!("tempo {b}")));
-                        }
-                        i = j;
+                        i = end;
+                    }
+                    "grace" | "acciaccatura" | "appoggiatura" => {
+                        grace_until = grace_until.max(grace_end(toks, i + 1));
+                        i += 1;
                     }
                     "tuplet" | "times" => {
                         if let Some(Tok::Word(w)) = toks.get(i + 1) {
@@ -1364,14 +1870,182 @@ fn parse_music(toks: &[Tok], start: usize) -> Result<(LyVoice, usize)> {
                         }
                         i += 1;
                     }
-                    d if matches!(d, "p" | "pp" | "ppp" | "mp" | "mf" | "f" | "ff" | "fff" | "sfz" | "fp") => {
+                    "arpeggio" => {
                         if let Some(n) = v.notes.last_mut() {
-                            n.dynamic = Some(d.to_string());
+                            n.arpeggio = !n.rest;
                         }
                         i += 1;
                     }
+                    "after" => {
+                        // \after <duration> <annotation> <event>
+                        let mut j = i + 2;
+                        let mut annotation: Option<Direction> = None;
+                        match toks.get(j) {
+                            Some(Tok::Word(w)) if matches!(w.as_str(), "^" | "_" | "-") => {
+                                let placement = if w == "_" { "below" } else { "above" };
+                                match toks.get(j + 1) {
+                                    Some(Tok::Str(text)) => {
+                                        annotation = Some(Direction {
+                                            offset: 0,
+                                            kind: "words".into(),
+                                            value: text.clone(),
+                                            placement: Some(placement.into()),
+                                        });
+                                        j += 2;
+                                    }
+                                    Some(Tok::Cmd(c)) if c == "markup" => {
+                                        let (text, end, dynamic) = parse_markup(toks, j + 2);
+                                        annotation = Some(Direction {
+                                            offset: 0,
+                                            kind: if dynamic { "dynamic" } else { "words" }.into(),
+                                            value: text,
+                                            placement: Some(placement.into()),
+                                        });
+                                        j = end;
+                                    }
+                                    Some(Tok::Cmd(c)) if crate::musicxml::DYNAMICS.contains(&c.as_str()) => {
+                                        annotation = Some(Direction {
+                                            offset: 0,
+                                            kind: "dynamic".into(),
+                                            value: c.clone(),
+                                            placement: (w == "^").then(|| "above".into()),
+                                        });
+                                        j += 2;
+                                    }
+                                    Some(Tok::Word(s)) if s.starts_with("#(make-dynamic-script") => {
+                                        if let Some(d) = s.split('"').nth(1) {
+                                            annotation = Some(Direction {
+                                                offset: 0,
+                                                kind: "dynamic".into(),
+                                                value: d.into(),
+                                                placement: (w == "^").then(|| "above".into()),
+                                            });
+                                        }
+                                        j += 2;
+                                    }
+                                    _ => {}
+                                }
+                            }
+                            Some(Tok::Cmd(c)) if crate::musicxml::DYNAMICS.contains(&c.as_str()) => {
+                                annotation = Some(Direction {
+                                    offset: 0,
+                                    kind: "dynamic".into(),
+                                    value: c.clone(),
+                                    placement: None,
+                                });
+                                j += 1;
+                            }
+                            _ => {}
+                        }
+                        if let Some(a) = annotation {
+                            delayed.push(a);
+                            i = j;
+                        } else {
+                            i += 1;
+                        }
+                    }
+                    "sustainOn" | "sustainOff" | "<" | ">" | "!" | "cr" | "decr" | "endcr" | "enddecr" => {
+                        let at = if empty_chord { Some(v.notes.len()) } else { v.notes.len().checked_sub(1) };
+                        if let Some(at) = at {
+                            match c {
+                                "sustainOn" => {
+                                    // Only adjacent commands form a pedal change.
+                                    let adjacent = i > 0 && matches!(&toks[i - 1], Tok::Cmd(p) if p == "sustainOff");
+                                    let change = matches!(
+                                        v.directions.last(),
+                                        Some((prev, d)) if *prev == at && d.kind == "pedal" && d.value == "stop"
+                                    );
+                                    if change && adjacent {
+                                        v.directions.last_mut().unwrap().1.value = "change".into();
+                                    } else {
+                                        v.add_direction(at, "pedal", "start", None);
+                                    }
+                                }
+                                "sustainOff" => v.add_direction(at, "pedal", "stop", None),
+                                "<" | "cr" | ">" | "decr" => {
+                                    let value = if matches!(c, "<" | "cr") { "crescendo" } else { "diminuendo" };
+                                    v.add_direction(at, "wedge", value, None);
+                                    hairpin = true;
+                                }
+                                _ => {
+                                    let duplicate = v
+                                        .directions
+                                        .iter()
+                                        .rev()
+                                        .take_while(|(prev, _)| *prev == at)
+                                        .find(|(_, d)| d.kind == "wedge")
+                                        .map(|(_, d)| is_hairpin_stop(d))
+                                        .unwrap_or(false);
+                                    if hairpin || !duplicate {
+                                        v.add_direction(at, "wedge", "stop", None);
+                                    }
+                                    hairpin = false;
+                                }
+                            }
+                        }
+                        i += 1;
+                    }
+                    d if crate::musicxml::DYNAMICS.contains(&d) => {
+                        let at = if empty_chord { Some(v.notes.len()) } else { v.notes.len().checked_sub(1) };
+                        if let Some(at) = at {
+                            if hairpin {
+                                v.add_direction(at, "wedge", "stop", None);
+                                hairpin = false;
+                            }
+                            let placement = direction_prefix(toks, i).filter(|p| p == "above");
+                            v.add_direction(at, "dynamic", d, placement);
+                        }
+                        i += 1;
+                    }
+                    "markup" | "markuplist" => {
+                        let (text, end, dynamic) = parse_markup(toks, i + 1);
+                        let at = if empty_chord { Some(v.notes.len()) } else { v.notes.len().checked_sub(1) };
+                        if let (Some(at), Some(prefix)) = (at, direction_prefix(toks, i)) {
+                            if dynamic {
+                                if hairpin {
+                                    v.add_direction(at, "wedge", "stop", None);
+                                    hairpin = false;
+                                }
+                                let placement = (prefix == "above").then_some(prefix);
+                                v.add_direction(at, "dynamic", &text, placement);
+                            } else {
+                                let placement = if prefix == "below" { "below" } else { "above" };
+                                v.add_direction(at, "words", &text, Some(placement.into()));
+                            }
+                        }
+                        i = end;
+                    }
                     _ => i += 1,
                 }
+            }
+            Tok::Str(text) if direction_prefix(toks, i).is_some() => {
+                let at = if empty_chord { Some(v.notes.len()) } else { v.notes.len().checked_sub(1) };
+                if let Some(at) = at {
+                    let placement =
+                        if direction_prefix(toks, i).as_deref() == Some("below") { "below" } else { "above" };
+                    v.add_direction(at, "words", text, Some(placement.into()));
+                }
+                i += 1;
+            }
+            Tok::Word(w) if w.starts_with("#(make-dynamic-script") => {
+                let at = if empty_chord { Some(v.notes.len()) } else { v.notes.len().checked_sub(1) };
+                if let (Some(at), Some(d)) = (at, w.split('"').nth(1)) {
+                    if hairpin {
+                        v.add_direction(at, "wedge", "stop", None);
+                        hairpin = false;
+                    }
+                    let placement = direction_prefix(toks, i).filter(|p| p == "above");
+                    v.add_direction(at, "dynamic", d, placement);
+                }
+                i += 1;
+            }
+            Tok::ChordOpen
+                if toks.get(i + 1) == Some(&Tok::ChordClose)
+                    && !matches!(toks.get(i + 2), Some(Tok::Word(w)) if parse_dur(w).is_some()) =>
+            {
+                // An empty chord carries directions without taking time.
+                empty_chord = true;
+                i += 2;
             }
             Tok::ChordOpen => {
                 let mut j = i + 1;
@@ -1412,10 +2086,12 @@ fn parse_music(toks: &[Tok], start: usize) -> Result<(LyVoice, usize)> {
                 }
                 last_len = len;
                 let tup = tuplets.last().map(|t| (t.0, t.1));
+                let grace = (i < grace_until).then_some(len);
                 let len = match tup {
                     Some((a, b)) => mulq(len, b as u64, a as u64),
                     None => len,
                 };
+                empty_chord = false;
                 v.notes.push(LyNote {
                     pitches: ps,
                     rest: false,
@@ -1423,8 +2099,9 @@ fn parse_music(toks: &[Tok], start: usize) -> Result<(LyVoice, usize)> {
                     measure_rest: false,
                     len,
                     tuplet: tup,
+                    grace,
                     articulations: arts,
-                    dynamic: None,
+                    arpeggio: false,
                 });
                 i = j;
             }
@@ -1440,6 +2117,7 @@ fn parse_music(toks: &[Tok], start: usize) -> Result<(LyVoice, usize)> {
                             Some((a, b)) if first != 'R' => mulq(len, b as u64, a as u64),
                             _ => len,
                         };
+                        empty_chord = false;
                         v.notes.push(LyNote {
                             pitches: vec![],
                             rest: true,
@@ -1447,8 +2125,9 @@ fn parse_music(toks: &[Tok], start: usize) -> Result<(LyVoice, usize)> {
                             measure_rest: first == 'R',
                             len: l,
                             tuplet: if first == 'R' { None } else { tup },
+                            grace: (i < grace_until).then_some(len),
                             articulations: vec![],
-                            dynamic: None,
+                            arpeggio: false,
                         });
                         i += 1;
                         continue;
@@ -1475,6 +2154,7 @@ fn parse_music(toks: &[Tok], start: usize) -> Result<(LyVoice, usize)> {
                         Some((a, b)) => mulq(len, b as u64, a as u64),
                         None => len,
                     };
+                    empty_chord = false;
                     v.notes.push(LyNote {
                         pitches: vec![(p, tie, dk)],
                         rest: false,
@@ -1482,8 +2162,9 @@ fn parse_music(toks: &[Tok], start: usize) -> Result<(LyVoice, usize)> {
                         measure_rest: false,
                         len: l,
                         tuplet: tup,
+                        grace: (i < grace_until).then_some(last_len),
                         articulations: arts,
-                        dynamic: None,
+                        arpeggio: false,
                     });
                 } else if w.starts_with('~') {
                     if let Some(n) = v.notes.last_mut() {
@@ -1498,6 +2179,216 @@ fn parse_music(toks: &[Tok], start: usize) -> Result<(LyVoice, usize)> {
         }
     }
     Ok((v, i))
+}
+
+/// Parse the arguments of a tempo command, stopping at the end of that command.
+fn parse_tempo(toks: &[Tok], start: usize) -> (Option<String>, Option<f64>, usize) {
+    let mut j = start;
+    let mut text = None;
+    match toks.get(j) {
+        Some(Tok::Str(s)) => {
+            text = Some(s.clone());
+            j += 1;
+        }
+        Some(Tok::Cmd(c)) if c == "markup" => {
+            let (t, end, _) = parse_markup(toks, j + 1);
+            text = Some(t);
+            j = end;
+        }
+        _ => {}
+    }
+    let unit = match toks.get(j) {
+        Some(Tok::Word(w)) if w.chars().next().map(|c| c.is_ascii_digit()).unwrap_or(false) => parse_dur(w),
+        Some(Tok::Cmd(c)) if c == "breve" => Some(((8, 1), 0)),
+        _ => None,
+    };
+    let Some(((n, d), used)) = unit else {
+        return (text, None, j);
+    };
+    // The equals sign may be attached to the duration or to the metronome value.
+    let attached = match toks.get(j) {
+        Some(Tok::Word(w)) => w[used..].to_string(),
+        _ => String::new(),
+    };
+    let mut k = j + 1;
+    let value: Option<String>;
+    if let Some(rest) = attached.strip_prefix('=') {
+        if rest.is_empty() {
+            value = match toks.get(k) {
+                Some(Tok::Word(w)) => {
+                    k += 1;
+                    Some(w.clone())
+                }
+                _ => None,
+            };
+        } else {
+            value = Some(rest.to_string());
+        }
+    } else if attached.is_empty() {
+        match toks.get(k) {
+            Some(Tok::Word(w)) if w == "=" => {
+                k += 1;
+                value = match toks.get(k) {
+                    Some(Tok::Word(w)) => {
+                        k += 1;
+                        Some(w.clone())
+                    }
+                    _ => None,
+                };
+            }
+            Some(Tok::Word(w)) if w.starts_with('=') => {
+                k += 1;
+                value = Some(w[1..].to_string());
+            }
+            _ => return (text, None, j),
+        }
+    } else {
+        return (text, None, j);
+    }
+    let Some(value) = value else {
+        return (text, None, k);
+    };
+    let (first, range) = match value.split_once('-') {
+        Some((a, b)) => (a, Some(b)),
+        None => (value.as_str(), None),
+    };
+    let bpm = first.parse::<f64>().ok().map(|b| b * n as f64 / d as f64);
+    if range == Some("") {
+        if matches!(toks.get(k), Some(Tok::Word(w)) if w.parse::<f64>().is_ok()) {
+            k += 1;
+        }
+    } else if range.is_none() && matches!(toks.get(k), Some(Tok::Word(w)) if w == "-") {
+        if matches!(toks.get(k + 1), Some(Tok::Word(w)) if w.parse::<f64>().is_ok()) {
+            k += 2;
+        }
+    } else if range.is_none() {
+        if let Some(Tok::Word(w)) = toks.get(k) {
+            if w.strip_prefix('-').map(|r| r.parse::<f64>().is_ok()).unwrap_or(false) {
+                k += 1;
+            }
+        }
+    }
+    (text, bpm, k)
+}
+
+fn flush_delayed(v: &mut LyVoice, delayed: &mut Vec<Direction>, hairpin: &mut bool) {
+    let at = v.notes.len();
+    for a in delayed.drain(..) {
+        if a.kind == "dynamic" && *hairpin {
+            v.add_direction(at, "wedge", "stop", None);
+            *hairpin = false;
+        }
+        v.directions.push((at, a));
+    }
+}
+
+/// Placement indicated by the prefix immediately before a post-event.
+fn direction_prefix(toks: &[Tok], i: usize) -> Option<String> {
+    let Some(Tok::Word(w)) = i.checked_sub(1).and_then(|j| toks.get(j)) else {
+        return None;
+    };
+    if w.ends_with("-^") || w.ends_with("--") {
+        return None;
+    }
+    match w.chars().last() {
+        Some('^') => Some("above".into()),
+        Some('-') => Some("neutral".into()),
+        Some('_') => Some("below".into()),
+        _ => None,
+    }
+}
+
+/// Read a markup expression: its text, the index after it, and whether it is a dynamic.
+fn parse_markup(toks: &[Tok], start: usize) -> (String, usize, bool) {
+    let mut j = start;
+    let mut dynamic = false;
+    // Formatting commands precede the markup they modify.
+    while let Some(Tok::Cmd(c)) = toks.get(j) {
+        if c == "dynamic" {
+            dynamic = true;
+        }
+        j += 1;
+    }
+    match toks.get(j) {
+        Some(Tok::Open) => {
+            let mut depth = 1;
+            let mut parts: Vec<String> = Vec::new();
+            let mut commands = 0;
+            j += 1;
+            while j < toks.len() && depth > 0 {
+                match &toks[j] {
+                    Tok::Open => depth += 1,
+                    Tok::Close => depth -= 1,
+                    Tok::Str(s) | Tok::Word(s) => parts.push(s.clone()),
+                    Tok::Cmd(c) => {
+                        commands += 1;
+                        if c == "dynamic" && parts.is_empty() {
+                            dynamic = true;
+                        }
+                    }
+                    Tok::Bar => parts.push("|".into()),
+                    _ => {}
+                }
+                j += 1;
+            }
+            let text = parts.join(" ");
+            let dynamic = dynamic && commands == 1 && crate::musicxml::DYNAMICS.contains(&text.as_str());
+            (text, j, dynamic)
+        }
+        Some(Tok::Str(s)) | Some(Tok::Word(s)) => {
+            let dynamic = dynamic && crate::musicxml::DYNAMICS.contains(&s.as_str());
+            (s.clone(), j + 1, dynamic)
+        }
+        _ => (String::new(), j, false),
+    }
+}
+
+/// End of the music expression following a grace command.
+fn grace_end(toks: &[Tok], start: usize) -> usize {
+    match toks.get(start) {
+        Some(Tok::Open) | Some(Tok::SimOpen) => {
+            let mut depth = 0;
+            for (j, t) in toks.iter().enumerate().skip(start) {
+                match t {
+                    Tok::Open | Tok::SimOpen => depth += 1,
+                    Tok::Close | Tok::SimClose => {
+                        depth -= 1;
+                        if depth == 0 {
+                            return j + 1;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            toks.len()
+        }
+        Some(Tok::ChordOpen) => toks
+            .iter()
+            .enumerate()
+            .skip(start + 1)
+            .find(|(_, t)| **t == Tok::ChordClose)
+            .map(|(j, _)| j + 1)
+            .unwrap_or(toks.len()),
+        Some(Tok::Cmd(c)) if c == "tuplet" || c == "times" => grace_end(toks, start + 2),
+        Some(Tok::Cmd(c)) if matches!(c.as_str(), "grace" | "acciaccatura" | "appoggiatura") => {
+            grace_end(toks, start + 1)
+        }
+        Some(_) => start + 1,
+        None => start,
+    }
+}
+
+/// Written type and dots of a grace note's duration in quarter notes.
+fn grace_type((n, d): (u64, u64)) -> (&'static str, u8) {
+    if n == 8 * d {
+        return ("breve", 0);
+    }
+    if let (Ok(n), Ok(d)) = (u32::try_from(n), u32::try_from(d)) {
+        if let Some(t) = type_for(n, d, None) {
+            return t;
+        }
+    }
+    ("eighth", 0)
 }
 
 fn mulq(l: (u64, u64), n: u64, d: u64) -> (u64, u64) {
