@@ -1,19 +1,19 @@
 # ferraus adoption
 
-Updated 2026-12-28 by `tools/metrics/collect.py` (40 snapshot(s) since 2026-11-17).
+Updated 2026-12-29 by `tools/metrics/collect.py` (41 snapshot(s) since 2026-11-17).
 Release counts include the release pipeline's own downloads (about one per file per release).
 
 | Metric | Now | 7 days | Since start |
 |---|---|---|---|
-| GitHub stars | 10 | +2 | +5 |
-| Release installs (archives, MSI, deb, rpm) | 584 | +123 | +337 |
-|   macOS / Linux / Windows | 113 / 203 / 268 |  |  |
-| Installer scripts run (sh / ps1) | 56 / 61 |  |  |
-| Update checks (dist-manifest.json) | 77 | +2 | +11 |
+| GitHub stars | 10 | +1 | +5 |
+| Release installs (archives, MSI, deb, rpm) | 602 | +118 | +355 |
+|   macOS / Linux / Windows | 116 / 210 / 276 |  |  |
+| Installer scripts run (sh / ps1) | 56 / 62 |  |  |
+| Update checks (dist-manifest.json) | 78 | +3 | +12 |
 | crates.io downloads | 75 | +3 | +7 |
-| Container pulls (ghcr.io) | 1858 | +200 | +1351 |
+| Container pulls (ghcr.io) | 1874 | +170 | +1367 |
 | skills.sh installs | 46 | +15 | +38 |
-| Repo views, 14 days (unique) | 69 (55) |  |  |
+| Repo views, 14 days (unique) | 76 (62) |  |  |
 | MCP Registry latest | 0.1.6 |  |  |
 | Glama grade | B |  |  |
 
@@ -21,7 +21,6 @@ Release counts include the release pipeline's own downloads (about one per file 
 
 | Day | Views | Unique |
 |---|---|---|
-| 2026-11-28 | 0 | 0 |
 | 2026-11-29 | 11 | 3 |
 | 2026-11-30 | 0 | 0 |
 | 2026-12-01 | 0 | 0 |
@@ -51,12 +50,13 @@ Release counts include the release pipeline's own downloads (about one per file 
 | 2026-12-25 | 5 | 3 |
 | 2026-12-26 | 7 | 7 |
 | 2026-12-27 | 17 | 11 |
+| 2026-12-28 | 8 | 8 |
 
 ## Where visitors came from (14 days)
 
 | Referrer | Views | Unique |
 |---|---|---|
-| Google | 4 | 4 |
+| Google | 5 | 5 |
 | chatgpt.com | 2 | 2 |
 | l.meta.ai | 2 | 2 |
 | Bing | 1 | 1 |
